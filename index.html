@@ -1,0 +1,311 @@
+const STORAGE_KEY = 'usn-pwa-v1';
+const months = [
+  'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+  'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+];
+
+const defaultState = {
+  year: 2026,
+  taxRate: 6,
+  fixedContrib: 57390,
+  extraThreshold: 300000,
+  extraRate: 1,
+  extraMax: 321818,
+  autoDeduct: true,
+  incomes: Array(12).fill(0),
+  notes: ''
+};
+
+let state = loadState();
+let deferredInstallPrompt = null;
+
+const els = {
+  monthsGrid: document.getElementById('monthsGrid'),
+  paymentsBody: document.getElementById('paymentsBody'),
+  contribList: document.getElementById('contribList'),
+  totalIncome: document.getElementById('totalIncome'),
+  rawTax: document.getElementById('rawTax'),
+  totalContrib: document.getElementById('totalContrib'),
+  finalTax: document.getElementById('finalTax'),
+  yearInput: document.getElementById('yearInput'),
+  taxRateInput: document.getElementById('taxRateInput'),
+  fixedContribInput: document.getElementById('fixedContribInput'),
+  extraThresholdInput: document.getElementById('extraThresholdInput'),
+  extraRateInput: document.getElementById('extraRateInput'),
+  extraMaxInput: document.getElementById('extraMaxInput'),
+  autoDeductInput: document.getElementById('autoDeductInput'),
+  notesInput: document.getElementById('notesInput'),
+  clearIncomeBtn: document.getElementById('clearIncomeBtn'),
+  exportBtn: document.getElementById('exportBtn'),
+  importFile: document.getElementById('importFile'),
+  installBtn: document.getElementById('installBtn'),
+  toast: document.getElementById('toast')
+};
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...defaultState };
+    const parsed = JSON.parse(raw);
+    return {
+      ...defaultState,
+      ...parsed,
+      incomes: Array.isArray(parsed.incomes) ? [...parsed.incomes, ...Array(12).fill(0)].slice(0, 12) : Array(12).fill(0)
+    };
+  } catch (error) {
+    console.warn('Не удалось загрузить сохранённые данные', error);
+    return { ...defaultState };
+  }
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function formatMoney(value) {
+  const rounded = Math.round(Number(value) || 0);
+  return new Intl.NumberFormat('ru-RU').format(rounded) + ' ₽';
+}
+
+function toNumber(value) {
+  const normalized = String(value ?? '').replace(/\s/g, '').replace(',', '.');
+  const number = Number(normalized);
+  return Number.isFinite(number) && number >= 0 ? number : 0;
+}
+
+function dueDate(year, monthIndex, day) {
+  const date = new Date(year, monthIndex, day);
+  return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function getCumulativeIncome(endMonthInclusive) {
+  return state.incomes.slice(0, endMonthInclusive + 1).reduce((sum, value) => sum + toNumber(value), 0);
+}
+
+function calcExtraContribution(income) {
+  return Math.min(Math.max(0, income - state.extraThreshold) * (state.extraRate / 100), state.extraMax);
+}
+
+function calcDeduction(income, rawTax) {
+  if (!state.autoDeduct) return 0;
+  const available = state.fixedContrib + calcExtraContribution(income);
+  return Math.min(rawTax, available);
+}
+
+function calcPeriods() {
+  const periodMeta = [
+    { name: 'I квартал', endMonth: 2, deadline: dueDate(state.year, 3, 28) },
+    { name: 'Полугодие', endMonth: 5, deadline: dueDate(state.year, 6, 28) },
+    { name: '9 месяцев', endMonth: 8, deadline: dueDate(state.year, 9, 28) },
+    { name: 'Год', endMonth: 11, deadline: dueDate(state.year + 1, 3, 28) }
+  ];
+
+  let paidEarlier = 0;
+  return periodMeta.map(period => {
+    const income = getCumulativeIncome(period.endMonth);
+    const rawTax = income * (state.taxRate / 100);
+    const deduction = calcDeduction(income, rawTax);
+    const taxAfterDeduction = Math.max(0, rawTax - deduction);
+    const due = Math.max(0, taxAfterDeduction - paidEarlier);
+    paidEarlier += due;
+    return { ...period, income, rawTax, deduction, taxAfterDeduction, due };
+  });
+}
+
+function renderMonths() {
+  els.monthsGrid.innerHTML = '';
+  months.forEach((month, index) => {
+    const card = document.createElement('div');
+    card.className = 'month-card';
+    card.innerHTML = `
+      <label for="month-${index}">${month}</label>
+      <input id="month-${index}" inputmode="decimal" type="text" value="${state.incomes[index] || ''}" placeholder="0" />
+    `;
+    const input = card.querySelector('input');
+    input.addEventListener('input', event => {
+      state.incomes[index] = toNumber(event.target.value);
+      saveState();
+      renderSummary();
+    });
+    els.monthsGrid.appendChild(card);
+  });
+}
+
+function renderSettings() {
+  els.yearInput.value = state.year;
+  els.taxRateInput.value = state.taxRate;
+  els.fixedContribInput.value = state.fixedContrib;
+  els.extraThresholdInput.value = state.extraThreshold;
+  els.extraRateInput.value = state.extraRate;
+  els.extraMaxInput.value = state.extraMax;
+  els.autoDeductInput.checked = state.autoDeduct;
+  els.notesInput.value = state.notes || '';
+}
+
+function bindSettings() {
+  const mappings = [
+    ['yearInput', 'year'],
+    ['taxRateInput', 'taxRate'],
+    ['fixedContribInput', 'fixedContrib'],
+    ['extraThresholdInput', 'extraThreshold'],
+    ['extraRateInput', 'extraRate'],
+    ['extraMaxInput', 'extraMax']
+  ];
+
+  mappings.forEach(([elementKey, stateKey]) => {
+    els[elementKey].addEventListener('input', event => {
+      state[stateKey] = toNumber(event.target.value);
+      if (stateKey === 'year') state[stateKey] = Math.round(state[stateKey] || defaultState.year);
+      saveState();
+      renderSummary();
+    });
+  });
+
+  els.autoDeductInput.addEventListener('change', event => {
+    state.autoDeduct = event.target.checked;
+    saveState();
+    renderSummary();
+  });
+
+  els.notesInput.addEventListener('input', event => {
+    state.notes = event.target.value;
+    saveState();
+  });
+}
+
+function renderSummary() {
+  const totalIncome = getCumulativeIncome(11);
+  const rawTax = totalIncome * (state.taxRate / 100);
+  const extraContribution = calcExtraContribution(totalIncome);
+  const totalContrib = state.fixedContrib + extraContribution;
+  const finalTax = Math.max(0, rawTax - (state.autoDeduct ? totalContrib : 0));
+
+  els.totalIncome.textContent = formatMoney(totalIncome);
+  els.rawTax.textContent = formatMoney(rawTax);
+  els.totalContrib.textContent = formatMoney(totalContrib);
+  els.finalTax.textContent = formatMoney(finalTax);
+
+  renderPayments();
+  renderContrib(totalIncome, extraContribution, totalContrib);
+}
+
+function renderPayments() {
+  const rows = calcPeriods().map(period => {
+    const zeroClass = period.due === 0 ? ' zero' : '';
+    return `
+      <tr>
+        <td><strong>${period.name}</strong></td>
+        <td class="money">${formatMoney(period.income)}</td>
+        <td class="money">${formatMoney(period.rawTax)}</td>
+        <td class="money">${formatMoney(period.deduction)}</td>
+        <td class="money"><span class="badge${zeroClass}">${formatMoney(period.due)}</span></td>
+        <td>${period.deadline}</td>
+      </tr>
+    `;
+  }).join('');
+  els.paymentsBody.innerHTML = rows;
+}
+
+function renderContrib(totalIncome, extraContribution, totalContrib) {
+  els.contribList.innerHTML = `
+    <div class="contrib-item">
+      <span>Фиксированные взносы</span>
+      <strong>${formatMoney(state.fixedContrib)}</strong>
+      <p>Срок: до ${dueDate(state.year, 11, 28)}.</p>
+    </div>
+    <div class="contrib-item">
+      <span>Дополнительный 1% свыше ${formatMoney(state.extraThreshold)}</span>
+      <strong>${formatMoney(extraContribution)}</strong>
+      <p>Срок: до ${dueDate(state.year + 1, 6, 1)}. Лимит в настройках: ${formatMoney(state.extraMax)}.</p>
+    </div>
+    <div class="contrib-item">
+      <span>Всего взносы за год</span>
+      <strong>${formatMoney(totalContrib)}</strong>
+      <p>Годовой доход для расчёта: ${formatMoney(totalIncome)}.</p>
+    </div>
+  `;
+}
+
+function showToast(message) {
+  els.toast.textContent = message;
+  els.toast.classList.add('show');
+  window.setTimeout(() => els.toast.classList.remove('show'), 2400);
+}
+
+function exportData() {
+  const payload = JSON.stringify({ ...state, exportedAt: new Date().toISOString() }, null, 2);
+  const blob = new Blob([payload], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `usn-6-ip-${state.year}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Резервная копия скачана');
+}
+
+function importData(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const imported = JSON.parse(reader.result);
+      state = {
+        ...defaultState,
+        ...imported,
+        incomes: Array.isArray(imported.incomes) ? [...imported.incomes, ...Array(12).fill(0)].slice(0, 12).map(toNumber) : Array(12).fill(0)
+      };
+      saveState();
+      renderMonths();
+      renderSettings();
+      renderSummary();
+      showToast('Данные импортированы');
+    } catch (error) {
+      showToast('Не удалось импортировать файл');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function bindActions() {
+  els.clearIncomeBtn.addEventListener('click', () => {
+    if (!confirm('Очистить выручку за все месяцы?')) return;
+    state.incomes = Array(12).fill(0);
+    saveState();
+    renderMonths();
+    renderSummary();
+    showToast('Выручка очищена');
+  });
+
+  els.exportBtn.addEventListener('click', exportData);
+  els.importFile.addEventListener('change', event => {
+    const [file] = event.target.files;
+    if (file) importData(file);
+    event.target.value = '';
+  });
+
+  els.installBtn.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    els.installBtn.classList.add('hidden');
+  });
+}
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  els.installBtn.classList.remove('hidden');
+});
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js').catch(error => console.warn('Service worker не зарегистрирован', error));
+  });
+}
+
+renderMonths();
+renderSettings();
+bindSettings();
+bindActions();
+renderSummary();

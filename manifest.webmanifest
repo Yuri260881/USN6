@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>УСН 6% — калькулятор ИП</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="icons/icon-192.png" />
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <p class="eyebrow">PWA · ИП без сотрудников · УСН доходы</p>
+      <h1>Калькулятор УСН 6%</h1>
+      <p class="subtitle">Вносите выручку по месяцам — приложение считает авансы, годовой налог, страховые взносы и сроки оплаты. Данные сохраняются на устройстве.</p>
+    </div>
+    <div class="header-actions">
+      <button id="installBtn" class="secondary hidden">Установить</button>
+      <button id="exportBtn" class="secondary">Экспорт</button>
+      <label class="secondary file-label">
+        Импорт
+        <input id="importFile" type="file" accept="application/json" />
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section class="cards-grid">
+      <article class="card total-card">
+        <span>Выручка за год</span>
+        <strong id="totalIncome">0 ₽</strong>
+      </article>
+      <article class="card total-card">
+        <span>УСН 6% до вычета</span>
+        <strong id="rawTax">0 ₽</strong>
+      </article>
+      <article class="card total-card">
+        <span>Взносы ИП за год</span>
+        <strong id="totalContrib">57 390 ₽</strong>
+      </article>
+      <article class="card total-card accent">
+        <span>УСН к доплате за год</span>
+        <strong id="finalTax">0 ₽</strong>
+      </article>
+    </section>
+
+    <section class="layout">
+      <article class="panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Выручка по месяцам</h2>
+            <p>Введите доходы, которые учитываются для УСН.</p>
+          </div>
+          <button id="clearIncomeBtn" class="ghost">Очистить</button>
+        </div>
+        <div id="monthsGrid" class="months-grid"></div>
+      </article>
+
+      <aside class="panel settings-panel">
+        <h2>Настройки расчёта</h2>
+        <div class="field">
+          <label for="yearInput">Год</label>
+          <input id="yearInput" type="number" min="2024" max="2035" step="1" />
+        </div>
+        <div class="field">
+          <label for="taxRateInput">Ставка УСН, %</label>
+          <input id="taxRateInput" type="number" min="0" max="20" step="0.1" />
+        </div>
+        <div class="field">
+          <label for="fixedContribInput">Фиксированные взносы, ₽</label>
+          <input id="fixedContribInput" type="number" min="0" step="1" />
+        </div>
+        <div class="field">
+          <label for="extraThresholdInput">Порог доп. взноса, ₽</label>
+          <input id="extraThresholdInput" type="number" min="0" step="1" />
+        </div>
+        <div class="field two">
+          <div>
+            <label for="extraRateInput">Доп. взнос, %</label>
+            <input id="extraRateInput" type="number" min="0" max="10" step="0.1" />
+          </div>
+          <div>
+            <label for="extraMaxInput">Лимит 1%, ₽</label>
+            <input id="extraMaxInput" type="number" min="0" step="1" />
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input id="autoDeductInput" type="checkbox" />
+          <span>Уменьшать УСН на взносы ИП автоматически</span>
+        </label>
+        <p class="hint">Для ИП без сотрудников налог можно уменьшать на взносы вплоть до нуля. Настройки оставлены редактируемыми на случай изменений закона или региональной ставки.</p>
+      </aside>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <div>
+          <h2>Платежи и сроки</h2>
+          <p>Авансы считаются нарастающим итогом: налог за период минус вычеты и уже начисленные авансы.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Период</th>
+              <th>Доход с начала года</th>
+              <th>УСН 6%</th>
+              <th>Вычет взносами</th>
+              <th>К оплате</th>
+              <th>Срок</th>
+            </tr>
+          </thead>
+          <tbody id="paymentsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Отдельно по взносам</h2>
+      <div class="contrib-list" id="contribList"></div>
+    </section>
+
+    <section class="panel notes-panel">
+      <h2>Заметки</h2>
+      <textarea id="notesInput" placeholder="Например: когда оплатил ЕНС, какие суммы ушли, комментарии бухгалтера..."></textarea>
+    </section>
+  </main>
+
+  <footer>
+    <p>Это помощник для предварительного расчёта. Перед оплатой проверьте суммы в личном кабинете ИП/ЕНС или у бухгалтера.</p>
+  </footer>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
